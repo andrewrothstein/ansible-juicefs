@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 set -e
-DIR=~/Downloads
+DIR=$(mktemp -d)
+trap 'rm -rf "$DIR"' EXIT
 MIRROR=https://github.com/juicedata/juicefs/releases/download
 
 dl()
@@ -14,8 +15,15 @@ dl()
     # https://github.com/juicedata/juicefs/releases/download/v1.1.2/juicefs-1.1.2-linux-amd64.tar.gz
     local file="juicefs-${ver}-${platform}.${archive_type}"
     local url="${MIRROR}/v${ver}/${file}"
-    printf "    # %s\n" $url
-    printf "    %s: sha256:%s\n" $platform $(egrep -e "${file}\$" $lhashes | awk '{ print $1 }')
+    local sum
+    sum=$(awk -v f="$file" '$2 == f {print $1}' "$lhashes")
+    if ! printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$'
+    then
+        echo "bad or missing checksum for $url: '$sum'" >&2
+        exit 1
+    fi
+    printf "    # %s\n" "$url"
+    printf "    %s: sha256:%s\n" "$platform" "$sum"
 }
 
 dl_ver() {
@@ -26,10 +34,7 @@ dl_ver() {
     # https://github.com/juicedata/juicefs/releases/download/v1.1.2/checksums.txt
     local url="${MIRROR}/v${ver}/checksums.txt"
 
-    if [ ! -e "${lhashes}" ];
-    then
-        curl -sSLf -o $lhashes $url
-    fi
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$lhashes" "$url"
 
     printf "  # %s\n" $url
     printf "  '%s':\n" $ver
@@ -40,5 +45,4 @@ dl_ver() {
     dl $ver $lhashes windows amd64
 }
 
-dl_ver 1.2.4
-dl_ver ${1:-1.3.0}
+dl_ver ${1:-1.4.2}
